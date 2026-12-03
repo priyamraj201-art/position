@@ -199,3 +199,27 @@ def test_exact_label_code_returns_only_that_carton(store: FakeStore) -> None:
     out = tools.find_carton(store, "bv2401")
     assert [m["label_code"] for m in out["matches"]] == ["KYC1:BV2401"]
     assert out["matches"][0]["score"] == 1.0
+
+
+def test_gemini_tool_functions_have_real_annotations(store: FakeStore) -> None:
+    """google-genai checks arg types; string annotations (from __future__) break every tool call."""
+    import inspect
+
+    from app.amber.gemini_provider import GeminiProvider
+
+    for fn in GeminiProvider(store, client=object())._functions([], False):
+        for param in inspect.signature(fn).parameters.values():
+            assert not isinstance(param.annotation, str), (fn.__name__, param.name)
+
+
+def test_gemini_api_error_falls_back_to_offline(store: FakeStore) -> None:
+    from app.amber.gemini_provider import GeminiProvider
+
+    class Boom:
+        class models:
+            @staticmethod
+            def generate_content(**_: Any) -> Any:
+                raise RuntimeError("503 UNAVAILABLE")
+
+    r = GeminiProvider(store, client=Boom()).chat("where does BV2401 go?")
+    assert "KYC1:BV2401" in r.reply

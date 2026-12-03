@@ -1,6 +1,8 @@
-"""Gemini provider (google-genai). Key from GEMINI_API_KEY."""
+"""Gemini provider (google-genai). Key from GEMINI_API_KEY.
 
-from __future__ import annotations
+No `from __future__ import annotations` here: the SDK checks the real type annotations of the
+tool functions, and string annotations make every tool call fail.
+"""
 
 import os
 from collections.abc import Callable
@@ -60,7 +62,12 @@ class GeminiProvider(AmberProvider):
         calls: list[dict[str, Any]] = []
         config = types.GenerateContentConfig(
             system_instruction=SYSTEM_PROMPT, tools=self._functions(calls, confirm))
-        resp = self._client.models.generate_content(
-            model=self._model, contents=message, config=config)
+        try:
+            resp = self._client.models.generate_content(
+                model=self._model, contents=message, config=config)
+        except Exception:  # noqa: BLE001 - Gemini failures (503/429 etc.) answer offline, not a 500
+            from app.amber.offline_provider import OfflineAmberProvider
+
+            return OfflineAmberProvider(self._store).chat(message, confirm)
         needs = any(c["result"].get("needs_confirmation") for c in calls)
         return ChatResult(resp.text or "Sorry, I could not answer that.", calls, needs)
